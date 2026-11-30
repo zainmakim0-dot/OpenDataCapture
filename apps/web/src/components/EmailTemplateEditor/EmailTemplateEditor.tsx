@@ -32,8 +32,9 @@ export const EmailTemplateEditor = ({
   const { resolvedLanguage, t } = useTranslation();
   const [language, setLanguage] = React.useState<Language>(resolvedLanguage);
   // Where the caret was when the body last lost focus, so an inserted placeholder lands there
-  // rather than always at the end.
-  const bodyCursorRef = React.useRef<null | { end: number; start: number }>(null);
+  // rather than always at the end. The offsets hold only in the text they were read from, which a
+  // language switch or a reset replaces without moving the caret.
+  const bodyCursorRef = React.useRef<null | { body: string; end: number; start: number }>(null);
 
   const body = template.body[language] ?? '';
   const subject = template.subject[language] ?? '';
@@ -41,15 +42,17 @@ export const EmailTemplateEditor = ({
   const insertVariable = (edit: (template: MailTemplate) => void, variable: string) => {
     const tag = `{{${variable}}}`;
     const cursor = bodyCursorRef.current;
-    if (cursor === null) {
+    if (cursor === null || cursor.body !== body) {
       edit({ ...template, body: { ...template.body, [language]: body ? `${body} ${tag}` : tag } });
       return;
     }
-    bodyCursorRef.current = { end: cursor.start + tag.length, start: cursor.start + tag.length };
-    edit({
-      ...template,
-      body: { ...template.body, [language]: body.slice(0, cursor.start) + tag + body.slice(cursor.end) }
-    });
+    const splicedBody = body.slice(0, cursor.start) + tag + body.slice(cursor.end);
+    bodyCursorRef.current = {
+      body: splicedBody,
+      end: cursor.start + tag.length,
+      start: cursor.start + tag.length
+    };
+    edit({ ...template, body: { ...template.body, [language]: splicedBody } });
   };
 
   return (
@@ -115,6 +118,7 @@ export const EmailTemplateEditor = ({
           value={body}
           onBlur={(event: React.FocusEvent<HTMLTextAreaElement>) => {
             bodyCursorRef.current = {
+              body: event.currentTarget.value,
               end: event.currentTarget.selectionEnd,
               start: event.currentTarget.selectionStart
             };

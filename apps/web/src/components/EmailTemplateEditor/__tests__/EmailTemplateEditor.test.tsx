@@ -104,6 +104,23 @@ describe('EmailTemplateEditor', () => {
     });
   });
 
+  it('should append a placeholder after switching language, so a selection made in one language removes no text from another', () => {
+    const { onChange } = renderEditor({ variables: ['name'] });
+    blurBodyWithSelection(6, 11);
+    chooseLanguage('Spanish');
+    fireEvent.click(screen.getByTestId('invite-insert-name'));
+    expect(onChange).toHaveBeenCalledWith({ ...template, body: { en: 'Hello world', es: 'Hola mundo {{name}}' } });
+  });
+
+  it('should append a placeholder when the body was replaced after the caret was recorded, so Reset does not reuse a stale offset', () => {
+    const { onChange, rerender } = renderEditor({ variables: ['name'] });
+    blurBodyWithSelection(5, 5);
+    const replaced: MailTemplate = { ...template, body: { en: 'Goodbye everyone', es: 'Hola mundo' } };
+    rerender(<EmailTemplateEditor idPrefix="invite" template={replaced} variables={['name']} onChange={onChange} />);
+    fireEvent.click(screen.getByTestId('invite-insert-name'));
+    expect(onChange).toHaveBeenCalledWith({ ...template, body: { en: 'Goodbye everyone {{name}}', es: 'Hola mundo' } });
+  });
+
   it('should render each placeholder button verbatim, since the tag syntax is not translated', () => {
     renderEditor({ variables: ['name'] });
     expect(screen.getByTestId('invite-insert-name').textContent).toBe('{{name}}');
