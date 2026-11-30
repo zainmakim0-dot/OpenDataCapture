@@ -126,14 +126,56 @@ describe('cli', () => {
     expect(content).toContain(`data:image/png;base64,${pngBytes.toString('base64')}`);
   });
 
-  it('should skip an instrument directory whose name contains glob metacharacters, a bug: the per-directory glob does not escape the path', async () => {
+  it('should build an instrument directory whose name contains glob metacharacters, rather than skipping it', async () => {
     fs.mkdirSync(path.join(inputBase, '[x]'));
     fs.writeFileSync(path.join(inputBase, '[x]', 'index.ts'), 'export default {};');
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     process.argv = ['node', 'cli.js', inputBase, '--outdir', outputBase];
     await import('../cli.js');
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Failed to find any input files in directory'));
-    expect(fs.existsSync(path.join(outputBase, '[x].js'))).toBe(false);
+    expect(fs.existsSync(path.join(outputBase, '[x].js'))).toBe(true);
+  });
+
+  it('should find the instruments under a target whose path contains brackets and braces, read literally', async () => {
+    const literalInputBase = path.join(tmpDir, 'glob[1]', 'br{a,b}', 'input');
+    fs.cpSync(inputBase, literalInputBase, { recursive: true });
+    process.argv = ['node', 'cli.js', literalInputBase, '--outdir', outputBase];
+    await import('../cli.js');
+    expect(fs.existsSync(path.join(outputBase, 'FORM_INSTRUMENT_STUB.js'))).toBe(true);
+  });
+
+  it('should build nothing from a sibling directory that a wildcard in the target path would match', async () => {
+    const wildcardInputBase = path.join(tmpDir, 'lib*');
+    const siblingInstrumentDir = path.join(tmpDir, 'libX', 'BAR');
+    fs.cpSync(inputBase, wildcardInputBase, { recursive: true });
+    fs.mkdirSync(siblingInstrumentDir, { recursive: true });
+    fs.writeFileSync(path.join(siblingInstrumentDir, 'index.ts'), 'export default {};');
+    process.argv = ['node', 'cli.js', wildcardInputBase, '--outdir', outputBase];
+    await import('../cli.js');
+    expect(fs.readdirSync(outputBase)).toEqual(['FORM_INSTRUMENT_STUB.js']);
+    expect(fs.readdirSync(path.join(tmpDir, 'libX'))).toEqual(['BAR']);
+  });
+
+  it('should build the instruments under a target that is a symbolic link to their directory', async () => {
+    const linkedInputBase = path.join(tmpDir, 'linked-input');
+    fs.symlinkSync(inputBase, linkedInputBase);
+    process.argv = ['node', 'cli.js', `${linkedInputBase}/`, '--outdir', outputBase];
+    await import('../cli.js');
+    expect(fs.existsSync(path.join(outputBase, 'FORM_INSTRUMENT_STUB.js'))).toBe(true);
+  });
+
+  it('should build an instrument that sits below a symbolic link inside the target', async () => {
+    const sharedDir = path.join(tmpDir, 'shared');
+    fs.cpSync(inputBase, sharedDir, { recursive: true });
+    fs.symlinkSync(sharedDir, path.join(inputBase, 'linked'));
+    process.argv = ['node', 'cli.js', inputBase, '--outdir', outputBase];
+    await import('../cli.js');
+    expect(fs.existsSync(path.join(outputBase, 'linked', 'FORM_INSTRUMENT_STUB.js'))).toBe(true);
+  });
+
+  it('should write to an outdir whose name contains dollar signs, without reading them as a replacement pattern', async () => {
+    const dollarOutputBase = path.join(tmpDir, 'out$$');
+    process.argv = ['node', 'cli.js', inputBase, '--outdir', dollarOutputBase];
+    await import('../cli.js');
+    expect(fs.existsSync(path.join(dollarOutputBase, 'FORM_INSTRUMENT_STUB.js'))).toBe(true);
   });
 
   it('should exit with an error when the target directory does not exist', async () => {

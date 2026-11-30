@@ -59,32 +59,31 @@ if (options.clean) {
   await fs.promises.rm(outputBase, { force: true, recursive: true });
 }
 
-const indexFiles = await glob(`${inputBase}/**/*/index.{js,jsx,ts,tsx}`);
+// A path is passed as `cwd` and never written into a pattern, where glob would read its `[`, `{`, `*`
+// and `?` as magic and, on Windows, its `\` as an escape. The leading `./` is load-bearing: glob's `**`
+// follows one symbolic link unless it is the first item in the pattern, where it follows none.
+const indexFiles = await glob('./**/*/index.{js,jsx,ts,tsx}', { cwd: inputBase });
 
-const targetDirs = Array.from(new Set(indexFiles.map((filename) => path.dirname(filename))));
+const relativeTargetDirs = Array.from(new Set(indexFiles.map((filename) => path.dirname(filename))));
 
-for (const targetDir of targetDirs) {
+for (const relativeTargetDir of relativeTargetDirs) {
+  const targetDir = path.join(inputBase, relativeTargetDir);
   logger.verbose(`Searching for entry in target directory: ${targetDir}`);
-  const inputFiles = await glob(`${targetDir}/*`);
-
-  if (inputFiles.length === 0) {
-    logger.warn(`Failed to find any input files in directory: ${targetDir}`);
-    continue;
-  }
+  const inputNames = await glob('*', { cwd: targetDir });
 
   const inputs: BundlerInput[] = await Promise.all(
-    inputFiles.map(async (filepath) => {
-      const loader = inferLoader(filepath);
+    inputNames.map(async (inputName) => {
+      const loader = inferLoader(inputName);
       return {
-        content: await fs.promises.readFile(filepath, loader === 'dataurl' ? null : 'utf-8'),
-        name: path.basename(filepath)
+        content: await fs.promises.readFile(path.join(targetDir, inputName), loader === 'dataurl' ? null : 'utf-8'),
+        name: inputName
       };
     })
   );
 
   logger.verbose(`Found input files: ${inputs.map((input) => `'${input.name}'`).join(', ')}`);
 
-  const outputBundlePath = `${targetDir.replace(inputBase, outputBase)}.js`;
+  const outputBundlePath = path.join(outputBase, `${relativeTargetDir}.js`);
   const outputDir = path.dirname(outputBundlePath);
 
   if (!fs.existsSync(outputDir)) {
