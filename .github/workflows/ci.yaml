@@ -38,6 +38,9 @@ jobs:
           key: turbo-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
             turbo-${{ runner.os }}-
+      # The e2e suite serves both apps with Vite, so only this runs the Caddyfiles their images ship.
+      - name: Check Caddyfiles
+        run: ./scripts/check-caddyfiles.sh
       # Run lint and unit tests before the (occasionally flaky) Playwright install so those results
       # aren't blocked by a hung browser download.
       - name: Lint
